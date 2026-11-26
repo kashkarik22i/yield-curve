@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace bond_price {
 namespace {
@@ -135,11 +136,10 @@ PriceResult bond_price(double coupon_rate, double ytm, Date as_of, Date issued,
     }
 
     const double coupon = face_value * coupon_rate / frequency;
-    double price = 0.0;
+    const int coupon_interval_months = 12 / frequency;
+    std::vector<Date> future_coupon_dates;
     Date next_coupon = maturity;
     Date previous_coupon = maturity;
-    bool found_next_coupon = false;
-    const int coupon_interval_months = 12 / frequency;
     for (int years_back = 0;; ++years_back) {
         const Date coupon_date =
             subtract_months(maturity, years_back * coupon_interval_months);
@@ -150,30 +150,39 @@ PriceResult bond_price(double coupon_rate, double ytm, Date as_of, Date issued,
         if (coupon_date < issued) {
             break;
         }
-        if (!found_next_coupon) {
-            next_coupon = coupon_date;
-            previous_coupon =
-                subtract_months(coupon_date, coupon_interval_months);
-            found_next_coupon = true;
-        }
-        const double time =
-            static_cast<double>(days_from_civil(coupon_date) -
-                                days_from_civil(as_of)) /
-            365.0;
+        next_coupon = coupon_date;
+        future_coupon_dates.push_back(coupon_date);
+    }
+
+    if (future_coupon_dates.empty()) {
+        throw std::invalid_argument("no coupon dates after valuation date");
+    }
+    std::reverse(future_coupon_dates.begin(), future_coupon_dates.end());
+
+    const double current_period_days =
+        static_cast<double>(days_from_civil(next_coupon) -
+                            days_from_civil(previous_coupon));
+    const double periods_to_next =
+        static_cast<double>(days_from_civil(next_coupon) -
+                            days_from_civil(as_of)) /
+        current_period_days;
+    double price = 0.0;
+    for (std::size_t index = 0; index < future_coupon_dates.size(); ++index) {
+        const Date coupon_date = future_coupon_dates[index];
+        const double coupon_periods =
+            periods_to_next + static_cast<double>(index);
         const double cash_flow =
             coupon + (coupon_date == maturity ? face_value : 0.0);
-        price += cash_flow / std::pow(1.0 + ytm / frequency,
-                                      time * frequency);
+        price += cash_flow /
+                 std::pow(1.0 + ytm / frequency, coupon_periods);
     }
+
     double accrued_coupon = 0.0;
-    if (coupon > 0.0 && found_next_coupon && previous_coupon < as_of) {
+    if (coupon > 0.0 && previous_coupon < as_of) {
         const double elapsed_days =
             static_cast<double>(days_from_civil(as_of) -
                                 days_from_civil(previous_coupon));
-        const double coupon_period_days =
-            static_cast<double>(days_from_civil(next_coupon) -
-                                days_from_civil(previous_coupon));
-        accrued_coupon = coupon * elapsed_days / coupon_period_days;
+        accrued_coupon = coupon * elapsed_days / current_period_days;
     }
     return {price, accrued_coupon};
 }

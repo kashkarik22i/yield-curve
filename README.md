@@ -83,10 +83,12 @@ The converter preserves every column and appends a `PRICE` column after the
 original `YTM` column. Prices are quoted per 100 face-value units. By default
 it assumes face value `100`, annual coupons, an annual coupon rate, and a
 nominal annual YTM. The valuation date defaults to `2026-11-26`, or can be
-supplied explicitly as the sixth argument. Coupon dates are generated backwards from
-`MATURITY`, and future cash flows are discounted using actual days divided by
-365 (`ACT/365F`). `PRICE` is the dirty price. `QUOTED PRICE` is an estimated
-clean price calculated by subtracting accrued coupon from the dirty price.
+supplied explicitly as the sixth argument. Coupon dates are generated
+backwards from `MATURITY`. Future cash flows are discounted using
+`ACT/ACT (ICMA)`: actual days to the next coupon divided by the actual days
+in the current coupon period, followed by one coupon period for each later
+payment. `PRICE` is the dirty price. `QUOTED PRICE` is an estimated clean
+price calculated by subtracting accrued coupon from the dirty price.
 Override the defaults with:
 
 ```sh
