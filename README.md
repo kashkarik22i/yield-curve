@@ -1,8 +1,8 @@
 # Yield Curve Data Processor
 
 A small C++17 command-line project for cleaning the yield-curve CSV data.
-The cleaner keeps only par-yield observations and writes three fields:
-`maturity`, `value`, and `curve`.
+The cleaner keeps par-yield observations and Svensson model parameters, and
+writes four fields: `type`, `maturity`, `value`, and `curve`.
 
 The data folders are organized as follows:
 
@@ -32,19 +32,22 @@ The processor creates the destination directory if it does not exist. With
 the current input file, the cleaned output has this shape:
 
 ```sh
-maturity,value,curve
-3Y3M,3.123456,GNA
+type,maturity,value,curve
+PY,3Y3M,3.123456,GNA
+BETA0,,1.646841383,GNA
+TAU1,,5.123456,GNA
 ```
 
-Only `PY_...` rows are included. `PY` means par yield; `IF` (instantaneous
-forward rate), `SR` (spot rate), and model-parameter rows are intentionally
-excluded so that every output value has the same meaning.
+`PY_...` rows become `type=PY`, with the maturity extracted from the data
+type. `BETA0` through `BETA3` and `TAU1` through `TAU2` are kept as model
+parameters with an empty maturity. `IF` (instantaneous forward rate) and `SR`
+(spot rate) rows remain excluded.
 
 ## Code structure
 
 - `src/csv.hpp` and `src/csv.cpp`: reusable CSV parsing and writing
-- `src/yield_curve_cleaner.hpp` and `src/yield_curve_cleaner.cpp`: par-yield
-  cleaning logic
+- `src/yield_curve_cleaner.hpp` and `src/yield_curve_cleaner.cpp`: yield-curve
+  and Svensson-parameter cleaning logic
 - `src/main.cpp`: command-line interface and process reporting
 
 Additional processors can be added as separate modules without expanding the

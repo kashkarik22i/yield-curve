@@ -11,9 +11,9 @@ int main(int argc, char* argv[]) {
 
     try {
         const yield_curve::ProcessingStats stats =
-            yield_curve::clean_par_yields(argv[1], argv[2], std::cerr);
+            yield_curve::clean_yield_curve_data(argv[1], argv[2], std::cerr);
         std::cout << "Read " << stats.rows_read << " rows and wrote "
-                  << stats.rows_written << " par-yield rows to " << argv[2]
+                  << stats.rows_written << " cleaned rows to " << argv[2]
                   << '\n';
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << '\n';

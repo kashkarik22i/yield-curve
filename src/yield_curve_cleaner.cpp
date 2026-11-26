@@ -40,9 +40,9 @@ std::string format_number(double value) {
 
 }  // namespace
 
-ProcessingStats clean_par_yields(const std::string& input_path,
-                                 const std::string& output_path,
-                                 std::ostream& warnings) {
+ProcessingStats clean_yield_curve_data(const std::string& input_path,
+                                       const std::string& output_path,
+                                       std::ostream& warnings) {
     csv::Reader input(input_path);
     const csv::Row& header = input.header();
     const std::size_t type_column =
@@ -60,7 +60,7 @@ ProcessingStats clean_par_yields(const std::string& input_path,
     if (!output) {
         throw std::runtime_error("unable to open output file: " + output_path);
     }
-    csv::write_row(output, {"maturity", "value", "curve"});
+    csv::write_row(output, {"type", "maturity", "value", "curve"});
     output << std::setprecision(15);
 
     ProcessingStats stats;
@@ -68,7 +68,11 @@ ProcessingStats clean_par_yields(const std::string& input_path,
     while (input.next(row)) {
         ++stats.rows_read;
         const std::string& data_type = row[type_column];
-        if (data_type.rfind("PY_", 0) != 0) {
+        const bool is_par_yield = data_type.rfind("PY_", 0) == 0;
+        const bool is_svensson_parameter =
+            data_type.rfind("BETA", 0) == 0 ||
+            data_type.rfind("TAU", 0) == 0;
+        if (!is_par_yield && !is_svensson_parameter) {
             continue;
         }
         if (row[value_column].empty()) {
@@ -79,8 +83,11 @@ ProcessingStats clean_par_yields(const std::string& input_path,
 
         try {
             const double value = parse_number(row[value_column]);
+            const std::string type = is_par_yield ? "PY" : data_type;
+            const std::string maturity =
+                is_par_yield ? data_type.substr(3) : "";
             csv::write_row(output,
-                           {data_type.substr(3), format_number(value),
+                           {type, maturity, format_number(value),
                             curve_name(row[instrument_column])});
             ++stats.rows_written;
         } catch (const std::exception& error) {
