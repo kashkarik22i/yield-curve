@@ -39,3 +39,13 @@ maturity,value,curve
 Only `PY_...` rows are included. `PY` means par yield; `IF` (instantaneous
 forward rate), `SR` (spot rate), and model-parameter rows are intentionally
 excluded so that every output value has the same meaning.
+
+## Code structure
+
+- `src/csv.hpp` and `src/csv.cpp`: reusable CSV parsing and writing
+- `src/yield_curve_cleaner.hpp` and `src/yield_curve_cleaner.cpp`: par-yield
+  cleaning logic
+- `src/main.cpp`: command-line interface and process reporting
+
+Additional processors can be added as separate modules without expanding the
+CLI entry point.

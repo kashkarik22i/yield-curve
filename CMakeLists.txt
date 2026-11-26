@@ -8,6 +8,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(yield_curve_processor
     src/main.cpp
+    src/csv.cpp
+    src/yield_curve_cleaner.cpp
 )
 
 if (MSVC)
