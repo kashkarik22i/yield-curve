@@ -13,7 +13,11 @@ cmake-build-*/
 *.exe
 
 # Generated output
-output/
+data/processed/*.csv
+data/output/*
+!data/output/
+!data/output/.gitkeep
+/output/
 *.out.csv
 
 # IDE and editor files

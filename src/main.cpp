@@ -1,11 +1,8 @@
-#include <algorithm>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <limits>
-#include <map>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -13,14 +10,6 @@
 namespace {
 
 using Row = std::vector<std::string>;
-
-struct Summary {
-    std::size_t row_count = 0;
-    std::size_t valid_value_count = 0;
-    double minimum = std::numeric_limits<double>::max();
-    double maximum = std::numeric_limits<double>::lowest();
-    double sum = 0.0;
-};
 
 Row parse_csv_line(const std::string& line) {
     Row fields;
@@ -53,11 +42,12 @@ Row parse_csv_line(const std::string& line) {
 }
 
 std::size_t column_index(const Row& header, const std::string& name) {
-    const auto position = std::find(header.begin(), header.end(), name);
-    if (position == header.end()) {
-        throw std::runtime_error("required column not found: " + name);
+    for (std::size_t index = 0; index < header.size(); ++index) {
+        if (header[index] == name) {
+            return index;
+        }
     }
-    return static_cast<std::size_t>(std::distance(header.begin(), position));
+    throw std::runtime_error("required column not found: " + name);
 }
 
 double parse_number(const std::string& value) {
@@ -69,27 +59,20 @@ double parse_number(const std::string& value) {
     return result;
 }
 
-void write_summary(const std::string& output_path,
-                   const std::map<std::string, Summary>& summaries) {
-    std::ofstream output(output_path);
-    if (!output) {
-        throw std::runtime_error("unable to open output file: " + output_path);
+std::string curve_name(const std::string& instrument) {
+    if (instrument == "G_N_A") {
+        return "GNA";
     }
-
-    output << "TIME_PERIOD,ROW_COUNT,VALID_OBS_VALUE_COUNT,MIN_OBS_VALUE,"
-              "MAX_OBS_VALUE,AVERAGE_OBS_VALUE\n";
-    output << std::setprecision(15);
-
-    for (const auto& [date, summary] : summaries) {
-        output << date << ',' << summary.row_count << ','
-               << summary.valid_value_count;
-        if (summary.valid_value_count == 0) {
-            output << ",,,\n";
-        } else {
-            output << ',' << summary.minimum << ',' << summary.maximum << ','
-                   << summary.sum / summary.valid_value_count << '\n';
-        }
+    if (instrument == "G_N_C") {
+        return "GNC";
     }
+    throw std::runtime_error("unexpected instrument: " + instrument);
+}
+
+void write_clean_row(std::ofstream& output, const std::string& maturity,
+                     double value, const std::string& curve) {
+    output << maturity << ',' << std::setprecision(15) << value << ',' << curve
+           << '\n';
 }
 
 void process_csv(const std::string& input_path, const std::string& output_path) {
@@ -98,15 +81,30 @@ void process_csv(const std::string& input_path, const std::string& output_path) 
         throw std::runtime_error("unable to open input file: " + input_path);
     }
 
+    const std::filesystem::path output_file(output_path);
+    if (output_file.has_parent_path()) {
+        std::filesystem::create_directories(output_file.parent_path());
+    }
+
+    std::ofstream output(output_file);
+    if (!output) {
+        throw std::runtime_error("unable to open output file: " + output_path);
+    }
+    output << "maturity,value,curve\n";
+
     std::string line;
     if (!std::getline(input, line)) {
         throw std::runtime_error("input file is empty");
     }
 
     const Row header = parse_csv_line(line);
-    const std::size_t date_column = column_index(header, "TIME_PERIOD");
+    const std::size_t type_column = column_index(header, "DATA_TYPE_FM");
     const std::size_t value_column = column_index(header, "OBS_VALUE");
-    std::map<std::string, Summary> summaries;
+    const std::size_t instrument_column =
+        column_index(header, "INSTRUMENT_FM");
+
+    std::size_t rows_read = 0;
+    std::size_t rows_written = 0;
     std::size_t line_number = 1;
 
     while (std::getline(input, line)) {
@@ -122,29 +120,31 @@ void process_csv(const std::string& input_path, const std::string& output_path) 
                                      " columns; expected " +
                                      std::to_string(header.size()));
         }
+        ++rows_read;
 
-        Summary& summary = summaries[row[date_column]];
-        ++summary.row_count;
+        const std::string& data_type = row[type_column];
+        if (data_type.rfind("PY_", 0) != 0) {
+            continue;
+        }
         if (row[value_column].empty()) {
+            std::cerr << "warning: skipping empty OBS_VALUE on line "
+                      << line_number << '\n';
             continue;
         }
 
         try {
-            const double value = parse_number(row[value_column]);
-            ++summary.valid_value_count;
-            summary.minimum = std::min(summary.minimum, value);
-            summary.maximum = std::max(summary.maximum, value);
-            summary.sum += value;
-        } catch (const std::exception&) {
-            std::cerr << "warning: ignoring non-numeric OBS_VALUE on line "
-                      << line_number << '\n';
+            write_clean_row(output, data_type.substr(3),
+                            parse_number(row[value_column]),
+                            curve_name(row[instrument_column]));
+            ++rows_written;
+        } catch (const std::exception& error) {
+            std::cerr << "warning: skipping line " << line_number << ": "
+                      << error.what() << '\n';
         }
     }
 
-    write_summary(output_path, summaries);
-    std::cout << "Processed " << (line_number - 1) << " data rows across "
-              << summaries.size() << " time period(s).\n"
-              << "Wrote summary to " << output_path << '\n';
+    std::cout << "Read " << rows_read << " rows and wrote " << rows_written
+              << " par-yield rows to " << output_path << '\n';
 }
 
 }  // namespace
@@ -152,7 +152,7 @@ void process_csv(const std::string& input_path, const std::string& output_path) 
 int main(int argc, char* argv[]) {
     if (argc != 3) {
         std::cerr << "Usage: " << argv[0]
-                  << " <input.csv> <output.csv>\n";
+                  << " <raw-input.csv> <processed-output.csv>\n";
         return 2;
     }
 
