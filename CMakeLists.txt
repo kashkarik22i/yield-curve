@@ -12,8 +12,16 @@ add_executable(yield_curve_processor
     src/yield_curve_cleaner.cpp
 )
 
+add_executable(bond_price_converter
+    src/bond_price_main.cpp
+    src/bond_price_converter.cpp
+    src/csv.cpp
+)
+
 if (MSVC)
     target_compile_options(yield_curve_processor PRIVATE /W4 /permissive-)
+    target_compile_options(bond_price_converter PRIVATE /W4 /permissive-)
 else()
     target_compile_options(yield_curve_processor PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(bond_price_converter PRIVATE -Wall -Wextra -Wpedantic)
 endif()

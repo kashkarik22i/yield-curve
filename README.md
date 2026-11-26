@@ -52,3 +52,47 @@ parameters with an empty maturity. `IF` (instantaneous forward rate) and `SR`
 
 Additional processors can be added as separate modules without expanding the
 CLI entry point.
+
+## Validate bond data
+
+Validate the raw bond CSV with:
+
+```sh
+python3 scripts/validate_bonds_clean.py
+```
+
+The validator checks strict CSV parsing, the expected columns and field
+formats, duplicate ISINs, zero-coupon rows, issuance before maturity, and
+whether `TIME LEFT` agrees approximately with `MATURITY`. `TIME LEFT` is
+measured from an as-of date, not from `ISSUED`; use `--as-of YYYY-MM-DD` to
+override the default of today. The date comparison allows 31 days because the
+source value has only year/month precision.
+
+## Convert bond YTM to price
+
+Build and run the bond price converter with:
+
+```sh
+cmake -S . -B build
+cmake --build build --target bond_price_converter
+./build/bond_price_converter \
+  data/processed/bonds_clean.csv data/output/bonds_price.csv
+```
+
+The converter preserves every column and appends a `PRICE` column after the
+original `YTM` column. Prices are quoted per 100 face-value units. By default
+it assumes face value `100`, annual coupons, an annual coupon rate, and a
+nominal annual YTM. The valuation date defaults to `2026-11-26`, or can be
+supplied explicitly as the sixth argument. Coupon dates are generated backwards from
+`MATURITY`, and future cash flows are discounted using actual days divided by
+365 (`ACT/365F`). `PRICE` is the dirty price. `QUOTED PRICE` is an estimated
+clean price calculated by subtracting accrued coupon from the dirty price.
+Override the defaults with:
+
+```sh
+./build/bond_price_converter input.csv output.csv 100 1 2026-11-26
+```
+
+The last three arguments are `face-value`, coupon payments per year, and the
+valuation date (`YYYY-MM-DD`). The output contains both `PRICE` and
+`QUOTED PRICE`.
