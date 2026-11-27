@@ -13,7 +13,7 @@ The data folders are organized as follows:
 ## Requirements
 
 - CMake 3.16 or newer
-- A C++17 compiler
+- A C++20 compiler
 
 ## Build
 
@@ -46,6 +46,11 @@ parameters with an empty maturity. `IF` (instantaneous forward rate) and `SR`
 ## Code structure
 
 - `src/csv.hpp` and `src/csv.cpp`: reusable CSV parsing and writing
+- `src/bond.hpp` and `src/bond.cpp`: reusable bond data and pricing model,
+  including coupon dates and accrued days
+- `src/svensson_yield_curve.hpp` and `src/svensson_yield_curve.cpp`: a
+  six-parameter Svensson zero-rate curve that predicts a zero rate for any
+  `Bond`
 - `src/yield_curve_cleaner.hpp` and `src/yield_curve_cleaner.cpp`: yield-curve
   and Svensson-parameter cleaning logic
 - `src/main.cpp`: command-line interface and process reporting
@@ -89,6 +94,8 @@ backwards from `MATURITY`. Future cash flows are discounted using
 in the current coupon period, followed by one coupon period for each later
 payment. `PRICE` is the dirty price. `QUOTED PRICE` is an estimated clean
 price calculated by subtracting accrued coupon from the dirty price.
+`MACAULAY DURATION` is the present-value-weighted average time to the future
+cash flows, reported in years.
 Override the defaults with:
 
 ```sh
@@ -97,4 +104,31 @@ Override the defaults with:
 
 The last three arguments are `face-value`, coupon payments per year, and the
 valuation date (`YYYY-MM-DD`). The output contains both `PRICE` and
-`QUOTED PRICE`.
+`QUOTED PRICE`, plus `MACAULAY DURATION` in years.
+
+## Predict zero rates with a Svensson curve
+
+`bond_price::SvenssonYieldCurve` takes the six Svensson parameters
+`beta0`, `beta1`, `beta2`, `beta3`, `tau1`, and `tau2`. Its `yield(const Bond&)`
+method (or the more explicit `zero_rate(const Bond&)` method) uses the bond's
+valuation date and maturity date to calculate time to maturity and returns
+the annual zero rate predicted by the curve. It does not use or modify the YTM
+stored in the `Bond`, so the predicted zero rate may differ from the bond's
+own yield.
+
+The implementation uses the Svensson zero-rate equation:
+
+```text
+z(t) = beta0
+     + beta1 * L(t, tau1)
+     + beta2 * (L(t, tau1) - exp(-t / tau1))
+     + beta3 * (L(t, tau2) - exp(-t / tau2))
+L(t, tau) = (1 - exp(-t / tau)) / (t / tau)
+```
+
+This is different from the instantaneous-forward equation, whose loadings
+are exponential terms rather than the `L(t, tau)` terms above.
+
+The time to maturity is measured as actual days divided by 365.25. The two
+`tau` parameters must be finite and positive; all beta parameters must be
+finite.

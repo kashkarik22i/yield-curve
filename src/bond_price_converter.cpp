@@ -1,9 +1,9 @@
 #include "bond_price_converter.hpp"
 
+#include "bond.hpp"
 #include "csv.hpp"
 
 #include <cmath>
-#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -16,26 +16,7 @@
 namespace bond_price {
 namespace {
 
-struct Date {
-    int year;
-    unsigned month;
-    unsigned day;
-};
-
-bool operator<(const Date& left, const Date& right) {
-    if (left.year != right.year) {
-        return left.year < right.year;
-    }
-    if (left.month != right.month) {
-        return left.month < right.month;
-    }
-    return left.day < right.day;
-}
-
-bool operator==(const Date& left, const Date& right) {
-    return left.year == right.year && left.month == right.month &&
-           left.day == right.day;
-}
+using bond_price::Date;
 
 bool is_leap_year(int year) {
     return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
@@ -58,6 +39,7 @@ Date parse_date(const std::string& value, const std::string& column) {
     if (!(input >> date.year >> first_separator >> date.month >>
           second_separator >> date.day) ||
         first_separator != '-' || second_separator != '-' ||
+        date.year < 1960 || date.year > 2100 ||
         date.month < 1 || date.month > 12 || date.day < 1 ||
         date.day > days_in_month(date.year, date.month)) {
         throw std::invalid_argument(column + " is not YYYY-MM-DD: " + value);
@@ -83,32 +65,11 @@ Date parse_maturity_date(const std::string& value) {
             break;
         }
     }
-    if (month == 0 || day == 0 || day > days_in_month(year, month)) {
+    if (month == 0 || year < 1960 || year > 2100 || day == 0 ||
+        day > days_in_month(year, month)) {
         throw std::invalid_argument("MATURITY is invalid: " + value);
     }
     return {year, month, day};
-}
-
-long long days_from_civil(Date date) {
-    int year = date.year - (date.month <= 2);
-    const int era = (year >= 0 ? year : year - 399) / 400;
-    const unsigned year_of_era = static_cast<unsigned>(year - era * 400);
-    const unsigned day_of_year =
-        (153 * (date.month + (date.month > 2 ? -3 : 9)) + 2) / 5 +
-        date.day - 1;
-    const unsigned day_of_era =
-        year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    return static_cast<long long>(era) * 146097 +
-           static_cast<long long>(day_of_era) - 719468;
-}
-
-Date subtract_months(Date date, int months) {
-    const int absolute_month = date.year * 12 +
-                               static_cast<int>(date.month) - 1 - months;
-    date.year = absolute_month / 12;
-    date.month = static_cast<unsigned>(absolute_month % 12) + 1;
-    date.day = std::min(date.day, days_in_month(date.year, date.month));
-    return date;
 }
 
 double parse_percent(const std::string& value, const std::string& column) {
@@ -122,69 +83,6 @@ double parse_percent(const std::string& value, const std::string& column) {
         throw std::invalid_argument(column + " is not a percentage: " + value);
     }
     return result / 100.0;
-}
-
-struct PriceResult {
-    double dirty_price;
-    double accrued_coupon;
-};
-
-PriceResult bond_price(double coupon_rate, double ytm, Date as_of, Date issued,
-                       Date maturity, double face_value, int frequency) {
-    if (maturity < issued || maturity < as_of) {
-        throw std::invalid_argument("bond maturity is before the valuation date");
-    }
-
-    const double coupon = face_value * coupon_rate / frequency;
-    const int coupon_interval_months = 12 / frequency;
-    std::vector<Date> future_coupon_dates;
-    Date next_coupon = maturity;
-    Date previous_coupon = maturity;
-    for (int years_back = 0;; ++years_back) {
-        const Date coupon_date =
-            subtract_months(maturity, years_back * coupon_interval_months);
-        if (coupon_date < as_of) {
-            previous_coupon = coupon_date;
-            break;
-        }
-        if (coupon_date < issued) {
-            break;
-        }
-        next_coupon = coupon_date;
-        future_coupon_dates.push_back(coupon_date);
-    }
-
-    if (future_coupon_dates.empty()) {
-        throw std::invalid_argument("no coupon dates after valuation date");
-    }
-    std::reverse(future_coupon_dates.begin(), future_coupon_dates.end());
-
-    const double current_period_days =
-        static_cast<double>(days_from_civil(next_coupon) -
-                            days_from_civil(previous_coupon));
-    const double periods_to_next =
-        static_cast<double>(days_from_civil(next_coupon) -
-                            days_from_civil(as_of)) /
-        current_period_days;
-    double price = 0.0;
-    for (std::size_t index = 0; index < future_coupon_dates.size(); ++index) {
-        const Date coupon_date = future_coupon_dates[index];
-        const double coupon_periods =
-            periods_to_next + static_cast<double>(index);
-        const double cash_flow =
-            coupon + (coupon_date == maturity ? face_value : 0.0);
-        price += cash_flow /
-                 std::pow(1.0 + ytm / frequency, coupon_periods);
-    }
-
-    double accrued_coupon = 0.0;
-    if (coupon > 0.0 && previous_coupon < as_of) {
-        const double elapsed_days =
-            static_cast<double>(days_from_civil(as_of) -
-                                days_from_civil(previous_coupon));
-        accrued_coupon = coupon * elapsed_days / current_period_days;
-    }
-    return {price, accrued_coupon};
 }
 
 std::string format_number(double value) {
@@ -230,6 +128,7 @@ ProcessingStats convert_bond_ytm_to_price(const std::string& input_path,
     csv::Row output_header = header;
     output_header.push_back("PRICE");
     output_header.push_back("QUOTED PRICE");
+    output_header.push_back("MACAULAY DURATION");
     csv::write_row(output, output_header);
 
     ProcessingStats stats;
@@ -245,9 +144,9 @@ ProcessingStats convert_bond_ytm_to_price(const std::string& input_path,
                 throw std::invalid_argument("unsupported RATE: " + row[rate_column]);
             }
 
-            const PriceResult prices =
-                bond_price(coupon_rate, ytm, as_of, issued, maturity,
-                           face_value, coupon_frequency);
+            const Bond bond(coupon_rate, ytm, as_of, issued, maturity,
+                            face_value, coupon_frequency);
+            const BondComputation prices = bond.price();
             const double quoted_price =
                 prices.dirty_price - prices.accrued_coupon;
             if (!std::isfinite(prices.dirty_price) ||
@@ -256,6 +155,7 @@ ProcessingStats convert_bond_ytm_to_price(const std::string& input_path,
             }
             row.push_back(format_number(prices.dirty_price));
             row.push_back(format_number(quoted_price));
+            row.push_back(format_number(prices.macaulay_duration));
             csv::write_row(output, row);
             ++stats.rows_written;
         } catch (const std::exception& error) {

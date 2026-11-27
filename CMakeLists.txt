@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(yield_curve_processor VERSION 0.1.0 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -14,7 +14,9 @@ add_executable(yield_curve_processor
 
 add_executable(bond_price_converter
     src/bond_price_main.cpp
+    src/bond.cpp
     src/bond_price_converter.cpp
+    src/svensson_yield_curve.cpp
     src/csv.cpp
 )
 
