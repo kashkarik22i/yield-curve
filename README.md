@@ -138,11 +138,11 @@ obtained from the following model round trip:
 Svensson zero rates -> bond dirty price -> bond YTM
 ```
 
-It uses a six-dimensional Nelder-Mead optimizer. The initial beta values are
+It uses NLopt's six-dimensional SLSQP optimizer. The initial beta values are
 specified in percentage points (`beta0=2`, `beta1=1`, `beta2=0`, `beta3=0`);
 the curve internally converts them to decimal rates. The initial tau values
 are `tau1=1` and `tau2=15` years. These values are centralized in
-`src/svensson_optimizer_main.cpp`.
+`src/svensson_optimizer_nlopt_main.cpp`.
 
 Build and run the default 20 iterations:
 
