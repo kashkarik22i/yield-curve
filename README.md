@@ -96,6 +96,15 @@ payment. `PRICE` is the dirty price. `QUOTED PRICE` is an estimated clean
 price calculated by subtracting accrued coupon from the dirty price.
 `MACAULAY DURATION` is the present-value-weighted average time to the future
 cash flows, reported in years.
+
+The `Bond` class can also invert this pricing model with
+`yield_from_dirty_price()` or `yield_from_quoted_price()`. Both methods solve
+for the nominal annual YTM using a bracketed bisection search over the same
+dated cash flows and `ACT/ACT (ICMA)` timing used by `price()`. The quoted
+(clean) price method adds accrued coupon before solving for the dirty price, so
+the recovered yield is consistent with the converter's `PRICE` and
+`QUOTED PRICE` fields.
+
 Override the defaults with:
 
 ```sh
@@ -105,6 +114,51 @@ Override the defaults with:
 The last three arguments are `face-value`, coupon payments per year, and the
 valuation date (`YYYY-MM-DD`). The output contains both `PRICE` and
 `QUOTED PRICE`, plus `MACAULAY DURATION` in years.
+
+To check the YTM/dirty-price inversion for every bond row, build the checker
+and run:
+
+```sh
+cmake --build build --target bond_round_trip_checker
+python3 scripts/check_bond_yield_round_trip.py data/processed/bonds_clean.csv
+```
+
+The checker verifies both `YTM -> dirty price -> YTM` and
+`YTM -> dirty price -> YTM -> dirty price`. It requires an absolute yield
+error no greater than `1e-10` and an absolute dirty-price error no greater
+than `1e-10`.
+
+## Fit a Svensson curve to bond yields
+
+The `svensson_optimizer` target fits the six Svensson parameters by minimizing
+the sum of squared differences between each observed bond YTM and the YTM
+obtained from the following model round trip:
+
+```text
+Svensson zero rates -> bond dirty price -> bond YTM
+```
+
+It uses a six-dimensional Nelder-Mead optimizer. The initial beta values are
+specified in percentage points (`beta0=2`, `beta1=1`, `beta2=0`, `beta3=0`);
+the curve internally converts them to decimal rates. The initial tau values
+are `tau1=1` and `tau2=15` years. These values are centralized in
+`src/svensson_optimizer_main.cpp`.
+
+Build and run the default 20 iterations:
+
+```sh
+cmake --build build --target svensson_optimizer
+./build/svensson_optimizer \
+    data/processed/bonds_clean.csv \
+    data/output/svensson_optimization.csv
+```
+
+Optional arguments are maximum iterations, relative-loss threshold, and the
+valuation date. The output contains one row per bond per reported iteration,
+including all six parameters, loss, observed yield, model yield, residual,
+squared error, and model dirty price. A compact summary is written alongside
+it with the `_summary.csv` suffix. The summary contains one row per iteration
+with only the iteration, four betas, two taus, and loss.
 
 ## Predict zero rates with a Svensson curve
 

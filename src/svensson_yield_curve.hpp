@@ -12,6 +12,7 @@ public:
     // Returns the curve-predicted annual zero rate for a bond. This does not
     // use or change the bond's own YTM.
     double zero_rate(const Bond& bond) const;
+    double price(const Bond& bond) const;
 
     // Compatibility name for the zero-rate calculation.
     double yield(const Bond& bond) const;

@@ -20,10 +20,27 @@ add_executable(bond_price_converter
     src/csv.cpp
 )
 
+add_executable(bond_round_trip_checker
+    src/bond_round_trip_main.cpp
+    src/bond.cpp
+    src/csv.cpp
+)
+
+add_executable(svensson_optimizer
+    src/svensson_optimizer_main.cpp
+    src/bond.cpp
+    src/csv.cpp
+    src/svensson_yield_curve.cpp
+)
+
 if (MSVC)
     target_compile_options(yield_curve_processor PRIVATE /W4 /permissive-)
     target_compile_options(bond_price_converter PRIVATE /W4 /permissive-)
+    target_compile_options(bond_round_trip_checker PRIVATE /W4 /permissive-)
+    target_compile_options(svensson_optimizer PRIVATE /W4 /permissive-)
 else()
     target_compile_options(yield_curve_processor PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bond_price_converter PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(bond_round_trip_checker PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(svensson_optimizer PRIVATE -Wall -Wextra -Wpedantic)
 endif()

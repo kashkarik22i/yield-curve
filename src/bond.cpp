@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace bond_price {
@@ -134,35 +135,110 @@ double Bond::time_to_maturity_years() const {
 }
 
 BondComputation Bond::price() const {
+    return price_at_yield(ytm_);
+}
+
+BondComputation Bond::price_from_zero_rate(
+    const std::function<double(double)>& zero_rate) const {
+    if (!zero_rate) {
+        throw std::invalid_argument("zero-rate function must be provided");
+    }
+
     const double coupon = face_value_ * coupon_rate_ / frequency_;
-    const double periods_to_next =
-        static_cast<double>(days_from_civil(next_coupon_) -
-                            days_from_civil(as_of_)) /
-        coupon_period_days_;
     double dirty_price = 0.0;
     double duration_numerator = 0.0;
-    for (std::size_t index = 0; index < coupon_dates_.size(); ++index) {
-        const Date coupon_date = coupon_dates_[index];
-        const double coupon_periods =
-            periods_to_next + static_cast<double>(index);
+    for (const Date coupon_date : coupon_dates_) {
+        const double years_to_payment =
+            static_cast<double>(days_from_civil(coupon_date) -
+                                days_from_civil(as_of_)) /
+            365.25;
+        const double rate = zero_rate(years_to_payment);
+        if (!std::isfinite(rate)) {
+            throw std::invalid_argument("zero rate must be finite");
+        }
         const double cash_flow =
             coupon + (coupon_date == maturity_ ? face_value_ : 0.0);
         const double present_value =
-            cash_flow / std::pow(1.0 + ytm_ / frequency_, coupon_periods);
+            cash_flow / std::pow(1.0 + rate, years_to_payment);
         dirty_price += present_value;
-        duration_numerator +=
-            (coupon_periods / frequency_) * present_value;
+        duration_numerator += years_to_payment * present_value;
     }
 
     double accrued_coupon = 0.0;
     if (coupon > 0.0 && accrued_days_ > 0) {
-        accrued_coupon =
-            coupon * accrued_days_ / coupon_period_days_;
+        accrued_coupon = coupon * accrued_days_ / coupon_period_days_;
     }
     if (dirty_price <= 0.0) {
-        throw std::invalid_argument("computed price is not positive");
+        throw std::invalid_argument("computed curve price is not positive");
     }
     return {dirty_price, accrued_coupon, duration_numerator / dirty_price};
+}
+
+double Bond::yield_from_dirty_price(double dirty_price) const {
+    if (!std::isfinite(dirty_price) || dirty_price <= 0.0) {
+        throw std::invalid_argument("dirty price must be positive");
+    }
+
+    double lower_bound =
+        -static_cast<double>(frequency_) + 1.0e-10;
+    double lower_value = price_at_yield(lower_bound).dirty_price - dirty_price;
+    double upper_bound = 1.0;
+    double upper_value = price_at_yield(upper_bound).dirty_price - dirty_price;
+    for (int expansion = 0; expansion < 32 && upper_value > 0.0;
+         ++expansion) {
+        upper_bound = 2.0 * upper_bound + 1.0;
+        upper_value = price_at_yield(upper_bound).dirty_price - dirty_price;
+    }
+    if (!(lower_value >= 0.0 && upper_value <= 0.0)) {
+        throw std::invalid_argument(
+            "dirty price is outside the bond's solvable price range");
+    }
+
+    for (int iteration = 0; iteration < 200; ++iteration) {
+        const double midpoint = 0.5 * (lower_bound + upper_bound);
+        const double tolerance =
+            2.0 * std::numeric_limits<double>::epsilon() *
+                std::abs(midpoint) +
+            1.0e-14;
+        if (std::abs(upper_bound - lower_bound) <= tolerance) {
+            return midpoint;
+        }
+
+        const double midpoint_value =
+            price_at_yield(midpoint).dirty_price - dirty_price;
+        if (midpoint_value == 0.0) {
+            return midpoint;
+        }
+        if ((lower_value > 0.0 && midpoint_value > 0.0) ||
+            (lower_value < 0.0 && midpoint_value < 0.0)) {
+            lower_bound = midpoint;
+            lower_value = midpoint_value;
+        } else {
+            upper_bound = midpoint;
+            upper_value = midpoint_value;
+        }
+    }
+
+    throw std::runtime_error("yield solver did not converge");
+}
+
+double Bond::yield_from_quoted_price(double quoted_price) const {
+    if (!std::isfinite(quoted_price) || quoted_price <= 0.0) {
+        throw std::invalid_argument("quoted price must be positive");
+    }
+    return yield_from_dirty_price(quoted_price + price().accrued_coupon);
+}
+
+BondComputation Bond::price_at_yield(double yield) const {
+    if (!std::isfinite(yield) ||
+        yield <= -static_cast<double>(frequency_)) {
+        throw std::invalid_argument(
+            "yield must be finite and greater than negative frequency");
+    }
+
+    return price_from_zero_rate([this, yield](double) {
+        return std::pow(1.0 + yield / frequency_, frequency_) - 1.0;
+    });
 }
 
 }  // namespace bond_price

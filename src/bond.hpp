@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace bond_price {
@@ -30,8 +31,15 @@ public:
     double time_to_maturity_years() const;
 
     BondComputation price() const;
+    BondComputation price_from_zero_rate(
+        const std::function<double(double)>& zero_rate) const;
+    // Recover the nominal annual YTM from a dirty or clean market price.
+    double yield_from_dirty_price(double dirty_price) const;
+    double yield_from_quoted_price(double quoted_price) const;
 
 private:
+    BondComputation price_at_yield(double yield) const;
+
     double coupon_rate_;
     double ytm_;
     Date as_of_;

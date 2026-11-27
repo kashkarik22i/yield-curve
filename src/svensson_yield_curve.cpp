@@ -53,6 +53,18 @@ double SvenssonYieldCurve::zero_rate(const Bond& bond) const {
     return zero_rate(bond.time_to_maturity_years());
 }
 
+double SvenssonYieldCurve::price(const Bond& bond) const {
+    const double dirty_price = bond.price_from_zero_rate(
+                    [this](double years_to_payment) {
+                        return zero_rate(years_to_payment);
+                    })
+        .dirty_price;
+    if (!std::isfinite(dirty_price) || dirty_price <= 0.0) {
+        throw std::invalid_argument("computed Svensson price is not positive");
+    }
+    return dirty_price;
+}
+
 double SvenssonYieldCurve::yield(const Bond& bond) const {
     return zero_rate(bond);
 }

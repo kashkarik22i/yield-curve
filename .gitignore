@@ -14,6 +14,7 @@ cmake-build-*/
 
 # Generated output
 data/processed/*.csv
+!data/processed/bonds_clean.csv
 data/output/*
 !data/output/
 !data/output/.gitkeep
